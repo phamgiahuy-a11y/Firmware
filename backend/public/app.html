@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Đèn cảm biến ESP32</title>
+  <style>
+    :root {
+      --bg: #121417;
+      --surface: #1c1f26;
+      --elevated: #232730;
+      --border: #272c36;
+      --amber: #f5b83d;
+      --amber-dark: #1a1508;
+      --text: #f3f4f6;
+      --muted: #8e95a2;
+      --green: #34d399;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0b0d10;
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .phone {
+      width: 100%;
+      max-width: 430px;
+      min-height: 100vh;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid #1d2129;
+      border-right: 1px solid #1d2129;
+    }
+    .content {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--red);
+    }
+    .dot.online { background: var(--green); }
+    .hero-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px 20px;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .bulb-glow {
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      margin: 0 auto 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255,255,255,0.03);
+      transition: background 0.25s;
+    }
+    .bulb-glow.on {
+      background: rgba(245, 184, 61, 0.22);
+    }
+    .bulb-circle {
+      width: 108px;
+      height: 108px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--elevated);
+      transition: background 0.25s;
+    }
+    .bulb-glow.on .bulb-circle {
+      background: var(--amber);
+    }
+    .bulb-icon {
+      width: 48px;
+      height: 48px;
+      stroke: #68707d;
+      fill: none;
+      stroke-width: 2;
+    }
+    .bulb-glow.on .bulb-icon {
+      stroke: var(--amber-dark);
+    }
+    .hero-title { font-size: 20px; font-weight: 700; margin: 0 0 6px; }
+    .hero-sub { font-size: 13px; color: var(--muted); margin: 0; }
+    .label { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+    .mode-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 4px;
+      margin-bottom: 18px;
+    }
+    .mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 12px 8px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: var(--amber);
+      color: var(--amber-dark);
+      font-weight: 700;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .stat-val { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
+    .stat-sub { font-size: 12px; color: var(--muted); }
+    .filter-row { display: flex; gap: 10px; margin-bottom: 16px; }
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 20px;
+      padding: 9px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn.active {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: var(--amber-dark);
+      font-weight: 700;
+    }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .history-card {
+      display: flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px 16px;
+      gap: 14px;
+    }
+    .history-time { width: 58px; color: var(--amber); font-size: 16px; font-weight: 700; }
+    .history-title { font-size: 15px; font-weight: 600; margin-bottom: 3px; }
+    .history-sub { font-size: 13px; color: var(--muted); }
+    .setting-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px 16px;
+      margin-bottom: 12px;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .setting-title { font-size: 15px; font-weight: 600; margin-bottom: 3px; }
+    .setting-sub { font-size: 12px; color: var(--muted); }
+    .setting-val { color: var(--amber); font-size: 14px; font-weight: 700; }
+    select {
+      background: var(--elevated);
+      color: var(--amber);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .switch {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #353b48;
+      border-radius: 26px;
+      transition: .2s;
+    }
+    .slider:before {
+      content: "";
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: .2s;
+    }
+    input:checked + .slider { background: var(--amber); }
+    input:checked + .slider:before { transform: translateX(20px); }
+    .sim-btn {
+      width: 100%;
+      margin-top: 6px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      color: var(--amber);
+      border-radius: 14px;
+      padding: 13px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tabbar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      background: #16191e;
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+    }
+    .tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--elevated);
+      color: var(--amber);
+      font-weight: 700;
+    }
+    .hidden { display: none; }
+    .empty { text-align: center; color: var(--muted); padding: 48px 16px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="phone">
+    <div class="content">
+      <!-- TAB TRANG CHU -->
+      <section id="tab-home">
+        <div class="header">
+          <h1>Đèn cảm biến</h1>
+          <div class="status-pill">
+            <span id="status-dot" class="dot"></span>
+            <span id="status-text">ESP32 ngoại tuyến</span>
+          </div>
+        </div>
+
+        <div class="hero-card">
+          <div id="bulb-glow" class="bulb-glow">
+            <div class="bulb-circle">
+              <svg class="bulb-icon" viewBox="0 0 24 24">
+                <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+          </div>
+          <p id="hero-title" class="hero-title">Đèn đang tắt</p>
+          <p id="hero-sub" class="hero-sub">Chưa phát hiện chuyển động</p>
+        </div>
+
+        <p class="label">Chế độ</p>
+        <div class="mode-bar">
+          <button class="mode-btn" data-mode="auto" onclick="setMode('auto')">Tự động</button>
+          <button class="mode-btn" data-mode="on" onclick="setMode('on')">Luôn bật</button>
+          <button class="mode-btn" data-mode="off" onclick="setMode('off')">Tắt</button>
+        </div>
+
+        <div class="stats">
+          <div class="card">
+            <div class="stat-label">Hôm nay</div>
+            <div id="today-count" class="stat-val">0</div>
+            <div class="stat-sub">lần chuyển động</div>
+          </div>
+          <div class="card">
+            <div class="stat-label">Lần gần nhất</div>
+            <div id="last-time" class="stat-val">--:--</div>
+            <div id="location-text" class="stat-sub">Phòng khách</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB LICH SU -->
+      <section id="tab-history" class="hidden">
+        <div class="header">
+          <h1>Lịch sử</h1>
+          <button class="pill-btn" onclick="clearHist()">Xóa</button>
+        </div>
+        <div class="filter-row">
+          <button id="filter-today" class="pill-btn active" onclick="setRange('today')">Hôm nay</button>
+          <button id="filter-7days" class="pill-btn" onclick="setRange('7days')">7 ngày</button>
+        </div>
+        <div id="history-list" class="list"></div>
+      </section>
+
+      <!-- TAB CAI DAT -->
+      <section id="tab-settings" class="hidden">
+        <div class="header"><h1>Cài đặt</h1></div>
+
+        <div class="setting-card">
+          <div>
+            <div class="setting-title">Thời gian giữ đèn</div>
+            <div class="setting-sub">Đèn sáng sau khi hết chuyển động</div>
+          </div>
+          <select id="set-hold" onchange="saveSetting({ holdSeconds: Number(this.value) })">
+            <option value="5">5 giây</option>
+            <option value="10">10 giây</option>
+            <option value="30">30 giây</option>
+            <option value="60">1 phút</option>
+            <option value="180">3 phút</option>
+          </select>
+        </div>
+
+        <div class="setting-card">
+          <div>
+            <div class="setting-title">Độ nhạy</div>
+            <div class="setting-sub">Khoảng cách phát hiện</div>
+          </div>
+          <select id="set-sens" onchange="saveSetting({ sensitivity: this.value })">
+            <option value="low">Thấp</option>
+            <option value="medium">Trung bình</option>
+            <option value="high">Cao</option>
+          </select>
+        </div>
+
+        <label class="setting-card">
+          <div>
+            <div class="setting-title">Chỉ sáng khi trời tối</div>
+            <div class="setting-sub">Cần cảm biến ánh sáng</div>
+          </div>
+          <span class="switch">
+            <input id="set-dark" type="checkbox" onchange="saveSetting({ darkOnly: this.checked })" />
+            <span class="slider"></span>
+          </span>
+        </label>
+
+        <label class="setting-card">
+          <div>
+            <div class="setting-title">Thông báo</div>
+            <div class="setting-sub">Báo về điện thoại khi có chuyển động</div>
+          </div>
+          <span class="switch">
+            <input id="set-notif" type="checkbox" onchange="saveSetting({ notifications: this.checked })" />
+            <span class="slider"></span>
+          </span>
+        </label>
+
+        <div class="setting-card" onclick="changeDeviceId()">
+          <div>
+            <div class="setting-title">Thiết bị</div>
+            <div id="device-sub" class="setting-sub">ESP32 qua WiFi · esp32-living-room</div>
+          </div>
+          <span class="setting-val">Đổi</span>
+        </div>
+
+        <button class="sim-btn" onclick="simulate()">Giả lập chuyển động (Test)</button>
+      </section>
+    </div>
+
+    <nav class="tabbar">
+      <button class="tab-btn active" data-tab="home" onclick="switchTab('home')">Trang chủ</button>
+      <button class="tab-btn" data-tab="history" onclick="switchTab('history')">Lịch sử</button>
+      <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">Cài đặt</button>
+    </nav>
+  </div>
+
+  <script>
+    let deviceId = localStorage.getItem("deviceId") || "esp32-living-room";
+    let range = "today";
+
+    function fmtTime(iso) {
+      if (!iso) return "--:--";
+      const d = new Date(iso);
+      if (isNaN(d)) return "--:--";
+      return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+
+    function fmtDur(sec) {
+      sec = Number(sec) || 10;
+      return sec >= 60 && sec % 60 === 0 ? (sec / 60) + " phút" : sec + " giây";
+    }
+
+    function switchTab(name) {
+      ["home", "history", "settings"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+      });
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === name);
+      });
+    }
+
+    async function refresh() {
+      try {
+        const [st, hist] = await Promise.all([
+          fetch(`/api/devices/${encodeURIComponent(deviceId)}/state`).then(r => r.json()),
+          fetch(`/api/devices/${encodeURIComponent(deviceId)}/history?range=${range}`).then(r => r.json()),
+        ]);
+
+        const dot = document.getElementById("status-dot");
+        const stText = document.getElementById("status-text");
+        dot.classList.toggle("online", !!st.isOnline);
+        stText.textContent = st.isOnline ? "ESP32 trực tuyến" : "ESP32 ngoại tuyến";
+
+        document.getElementById("bulb-glow").classList.toggle("on", !!st.ledOn);
+        document.getElementById("hero-title").textContent = st.ledOn ? "Đèn đang sáng" : "Đèn đang tắt";
+        document.getElementById("hero-sub").textContent = st.lastMotionAt
+          ? "Phát hiện chuyển động lúc " + fmtTime(st.lastMotionAt)
+          : "Chưa phát hiện chuyển động";
+
+        document.querySelectorAll(".mode-btn").forEach(btn => {
+          btn.classList.toggle("active", btn.dataset.mode === st.mode);
+        });
+
+        document.getElementById("today-count").textContent = st.todayCount ?? 0;
+        document.getElementById("last-time").textContent = fmtTime(st.lastMotionAt);
+        document.getElementById("location-text").textContent = st.location || "Phòng khách";
+
+        const holdEl = document.getElementById("set-hold");
+        if (document.activeElement !== holdEl) {
+          holdEl.value = String(st.settings?.holdSeconds || 10);
+        }
+        const sensEl = document.getElementById("set-sens");
+        if (document.activeElement !== sensEl) {
+          sensEl.value = st.settings?.sensitivity || "medium";
+        }
+        document.getElementById("set-dark").checked = !!st.settings?.darkOnly;
+        document.getElementById("set-notif").checked = !!st.settings?.notifications;
+        document.getElementById("device-sub").textContent = `ESP32 qua WiFi · ${deviceId}`;
+
+        const list = document.getElementById("history-list");
+        const events = hist.events || [];
+        if (events.length === 0) {
+          list.innerHTML = `<div class="empty">Chưa có dữ liệu chuyển động.</div>`;
+        } else {
+          list.innerHTML = events.map(e => `
+            <div class="history-card">
+              <div class="history-time">${fmtTime(e.timestamp)}</div>
+              <div>
+                <div class="history-title">Có chuyển động</div>
+                <div class="history-sub">Đèn sáng ${fmtDur(e.durationSeconds)}</div>
+              </div>
+            </div>
+          `).join("");
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function setMode(mode) {
+      await fetch(`/api/devices/${encodeURIComponent(deviceId)}/mode`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      refresh();
+    }
+
+    async function saveSetting(patch) {
+      await fetch(`/api/devices/${encodeURIComponent(deviceId)}/settings`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      refresh();
+    }
+
+    function setRange(r) {
+      range = r;
+      document.getElementById("filter-today").classList.toggle("active", r === "today");
+      document.getElementById("filter-7days").classList.toggle("active", r === "7days");
+      refresh();
+    }
+
+    async function clearHist() {
+      await fetch(`/api/devices/${encodeURIComponent(deviceId)}/history`, { method: "DELETE" });
+      refresh();
+    }
+
+    async function simulate() {
+      await fetch(`/api/devices/${encodeURIComponent(deviceId)}/simulate`, { method: "POST" });
+      refresh();
+    }
+
+    function changeDeviceId() {
+      const next = prompt("Nhập mã thiết bị (Device ID):", deviceId);
+      if (next && next.trim()) {
+        deviceId = next.trim();
+        localStorage.setItem("deviceId", deviceId);
+        refresh();
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 1500);
+  </script>
+</body>
+</html>

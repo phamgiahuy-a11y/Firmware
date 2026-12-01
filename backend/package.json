@@ -1,0 +1,17 @@
+{
+  "name": "smart-pir-light-backend",
+  "version": "1.0.0",
+  "description": "Backend Cloud API for ESP32 PIR Smart Motion Light & Mobile App",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

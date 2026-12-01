@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Đèn Cảm Biến ESP32",
+    "slug": "smart-pir-light-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#121417",
+    "android": {
+      "package": "com.iot.smartpirlight",
+      "adaptiveIcon": {
+        "backgroundColor": "#121417"
+      }
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.iot.smartpirlight"
+    }
+  }
+}
