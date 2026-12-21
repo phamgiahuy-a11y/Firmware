@@ -1,0 +1,31 @@
+{
+  "devices": {
+    "esp32-living-room": {
+      "deviceId": "esp32-living-room",
+      "deviceName": "ESP32 qua WiFi",
+      "location": "Phòng khách",
+      "mode": "on",
+      "ledOn": true,
+      "motionDetected": false,
+      "lightLevel": null,
+      "isDark": true,
+      "ip": "192.168.1.3",
+      "lastSeenAt": "2026-12-01T16:43:16.330Z",
+      "lastMotionAt": "2026-12-01T16:27:24.197Z",
+      "settings": {
+        "holdSeconds": 10,
+        "sensitivity": "medium",
+        "darkOnly": false,
+        "notifications": false
+      },
+      "history": [
+        {
+          "id": "1796142444197-fldlh",
+          "timestamp": "2026-12-01T16:27:24.197Z",
+          "durationSeconds": 10,
+          "source": "simulate"
+        }
+      ]
+    }
+  }
+}
