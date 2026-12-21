@@ -1,7 +1,3 @@
 node_modules/
-.expo/
-dist/
-web-build/
 .env
-backend/data/*.tmp
-*.log
+.expo/
