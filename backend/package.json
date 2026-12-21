@@ -1,0 +1,13 @@
+{
+  "name": "smart-home-backend",
+  "version": "1.0.0",
+  "description": "Cloud API & Backend for ESP32 Smart Home & Expo Mobile App",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
+  }
+}
