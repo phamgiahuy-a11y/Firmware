@@ -785,13 +785,18 @@ void cloudTask(void*) {
       fmtFloat(tBuf, sizeof tBuf, snap.temperature);
       fmtFloat(hBuf, sizeof hBuf, snap.humidity);
 
+      const char* weatherStr =
+        (isnan(snap.temperature) || isnan(snap.humidity))
+          ? "Unknown"
+          : predictWeather(snap.temperature, snap.humidity);
+
       snprintf(
         payload,
         sizeof payload,
         "{\"motionDetected\":%s,\"ledOn\":%s,\"buzzerOn\":%s,\"newMotionEvent\":%s,"
         "\"mode\":\"%s\",\"modeChanged\":%s,\"temperature\":%s,\"humidity\":%s,"
         "\"ldrValue\":%d,\"lightPercent\":%d,\"isDark\":%s,\"overheat\":%s,"
-        "\"fire\":%s,\"ip\":\"%s\"}",
+        "\"fire\":%s,\"weather\":\"%s\",\"ip\":\"%s\"}",
         snap.pir ? "true" : "false",
         snap.led ? "true" : "false",
         snap.buzzerOn ? "true" : "false",
@@ -804,6 +809,7 @@ void cloudTask(void*) {
         snap.isDark ? "true" : "false",
         snap.overheat ? "true" : "false",
         snap.fire ? "true" : "false",
+        weatherStr,
         WiFi.localIP().toString().c_str()
       );
 
