@@ -4,13 +4,15 @@
 #include <DHT.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include "weather_model.h"
 
 // ===================== CAU HINH CHUNG =====================
 #define ENABLE_CLOUD         1   // Da bat Cloud API de ket noi App Mobile & Backend
 #define BUZZER_USE_TONE      1
 #define LDR_DARK_WHEN_HIGH   1
 #define OVERHEAT_CUTS_LIGHT  0
-#define PIR_WARMUP_MS        2000
+#define PIR_WARMUP_MS        30000  // bo qua PIR trong 30s dau (khong chan chuong trinh)
+#define PIR_STABLE_MS        200    // tin hieu PIR phai giu on dinh moi duoc tinh
 
 // LCD
 #define LCD_ADDR             0x27
@@ -25,7 +27,7 @@ const char* DEVICE_ID     = "esp32-living-room";
 
 // ===================== CHAN KET NOI =====================
 // PIR
-constexpr int PIR_PIN = 32;
+constexpr int PIR_PIN = 36;  // chan VP; nen gan them 10k xuong GND
 
 // LED
 constexpr int LED_LIGHT_PIN = 25;  // LED 1: den chieu sang
@@ -53,11 +55,22 @@ constexpr int LDR_PIN = 34;
 // Cam bien lua (Bo sung so voi so do mach: VCC -> 3.3V, GND -> GND, DO -> GPIO 33)
 constexpr int FLAME_PIN = 33;
 #define FLAME_ACTIVE_LOW 1   // module bao LOW khi co lua; neu nguoc thi doi thanh 0
-#define FLAME_DEBUG      1   // 1 = in trang thai chan DO moi giay ra Serial Monitor
+#define FLAME_DEBUG      0   // 1 = in trang thai chan DO moi giay ra Serial Monitor
 
 // LCD I2C
 constexpr int LCD_SDA_PIN = 21;
 constexpr int LCD_SCL_PIN = 22;
+
+// Ban phim 4x4: chan 1-4 = hang (R), chan 5-8 = cot (C)
+const uint8_t KP_ROWS[4] = {19, 32, 5, 15};
+const uint8_t KP_COLS[4] = {13, 14, 17, 18};
+const char KP_MAP[4][4] = {
+  {'1', '2', '3', 'A'},
+  {'4', '5', '6', 'B'},
+  {'7', '8', '9', 'C'},
+  {'*', '0', '#', 'D'}
+};
+const char* PASSWORD = "1234";
 
 // ===================== NGUONG & THOI GIAN =====================
 constexpr int LDR_RAW_BRIGHT = 270;
@@ -80,11 +93,16 @@ constexpr unsigned long FIRE_HOLD_MS = 2000;  // giu bao them 2s sau khi het lua
 constexpr unsigned long HEAT_PERIOD_MS = 2000;
 constexpr unsigned long LIGHT_DELAY_MS = BEEP_MS + 100;
 
+constexpr unsigned long MOTION_SIM_MS = 1500;   // giam 1/2 tu 3000ms
+constexpr unsigned long MOTION_HOLD_MS = 1500;  // tuy chinh theo 1/2 thoi gian giu thuc te
+
 constexpr unsigned long SYNC_INTERVAL_MS = 1000;
 constexpr unsigned long DHT_INTERVAL_MS = 2500;
 constexpr unsigned long LDR_INTERVAL_MS = 50;
 constexpr unsigned long DEBOUNCE_MS = 40;
 constexpr unsigned long LCD_INTERVAL_MS = 300;
+constexpr unsigned long LIGHT_MSG_MS = 3000;  // thoi gian hien trang thai den
+constexpr unsigned long PIN_SHOW_MS = 300;    // giu du 4 dau * truoc khi kiem tra
 
 // ===================== TRANG THAI CHUNG =====================
 enum Mode : uint8_t {
@@ -129,9 +147,15 @@ LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
 
 // ===================== BIEN LOOP =====================
 bool ledState = false;
+
+bool locked = true;
+char pinEntry[5] = "";
+uint8_t pinLen = 0;
+unsigned long wrongUntil = 0;
 bool lastPirState = false;
 
 unsigned long simulatedMotionUntil = 0;
+unsigned long motionHoldUntil = 0;
 unsigned long lightHoldUntil = 0;
 
 float ldrAvg = 0.0f;
@@ -228,7 +252,6 @@ void lcdLine(uint8_t row, const char* text) {
 
   buf[LCD_COLS] = '\0';
 
-  // Chi ghi lai khi noi dung dong thay doi -> LCD het nhap nhay
   if (strcmp(lcdCache[row], buf) == 0) return;
   strcpy(lcdCache[row], buf);
 
@@ -237,12 +260,51 @@ void lcdLine(uint8_t row, const char* text) {
 }
 
 void updateLcd(bool pirHigh) {
-  // Chay: canh bao chiem toan bo man hinh
+  // Theo doi den doi trang thai de hien thong bao trong 3s
+  static bool lastLed = false;
+  static unsigned long lightMsgAt = 0;
+  static bool showLightMsg = false;
+
+  if (ledState != lastLed) {
+    lastLed = ledState;
+    lightMsgAt = millis();
+    showLightMsg = true;
+  }
+  if (showLightMsg && millis() - lightMsgAt >= LIGHT_MSG_MS) {
+    showLightMsg = false;
+  }
+
   if (fireAlarm) {
     lcdLine(0, "********************");
     lcdLine(1, "   PHAT HIEN LUA!");
     lcdLine(2, "  NGUY HIEM CHAY!");
     lcdLine(3, "********************");
+    return;
+  }
+
+  if (locked) {
+    const char* heat = overheat ? "!! NHIET DO CAO !!" : "";
+
+    if (pinLen > 0) {
+      // Dang nhap: chi hien dau *
+      char stars[21] = "      ";
+      for (uint8_t i = 0; i < pinLen; i++) strcat(stars, "* ");
+
+      lcdLine(0, "");
+      lcdLine(1, stars);
+      lcdLine(2, "");
+      lcdLine(3, heat);
+    } else if (millis() < wrongUntil) {
+      lcdLine(0, "");
+      lcdLine(1, "   Sai mat khau!");
+      lcdLine(2, "");
+      lcdLine(3, heat);
+    } else {
+      lcdLine(0, "");
+      lcdLine(1, "   NHAP MAT KHAU");
+      lcdLine(2, "");
+      lcdLine(3, heat);
+    }
     return;
   }
 
@@ -258,26 +320,31 @@ void updateLcd(bool pirHigh) {
 
   char line[48];
 
-  // Dong 0: Nhiet do va do am
+  // Dong 0: nhiet do, do am
   if (isnan(t) || isnan(h)) {
     snprintf(line, sizeof line, "T:--.-C  H:--%%");
   } else {
     snprintf(line, sizeof line, "T:%.1fC  H:%.0f%%", t, h);
   }
-
   lcdLine(0, line);
 
-  // Dong 1: Anh sang va den
-  if (mode == MODE_AUTO) {
-    lcdLine(1, isDark ? "Troi toi-Bat den" : "Troi sang-Tat den");
+  // Dong 1: binh thuong hien du doan, den vua bat/tat thi hien 3s
+  if (showLightMsg) {
+    if (mode == MODE_AUTO) {
+      lcdLine(1, ledState ? "Troi toi-Bat den" : "Troi sang-Tat den");
+    } else {
+      lcdLine(1, ledState ? "Thu cong: DEN BAT" : "Thu cong: DEN TAT");
+    }
   } else {
-    lcdLine(1, ledState ? "Thu cong: DEN BAT" : "Thu cong: DEN TAT");
+    const char* w = (isnan(t) || isnan(h)) ? "--" : predictWeather(t, h);
+    snprintf(line, sizeof line, "Du bao: %s", w);
+    lcdLine(1, line);
   }
 
-  // Dong 2: Chuyen dong
+  // Dong 2: chuyen dong
   lcdLine(2, pirHigh ? "CO CHUYEN DONG" : "Khong co chuyen dong");
 
-  // Dong 3: Canh bao nhiet do / che do
+  // Dong 3: canh bao nhiet hoac che do
   if (overheat) {
     lcdLine(3, "!! NHIET DO CAO !!");
   } else {
@@ -288,7 +355,6 @@ void updateLcd(bool pirHigh) {
   }
 }
 
-// Tu phat hien LCD mat ket noi va khoi tao lai
 bool lcdOk = true;
 unsigned long lastLcdCheck = 0;
 unsigned long lastLcdForce = 0;
@@ -315,7 +381,6 @@ void lcdWatchdog(unsigned long now) {
     lcdOk = present;
   }
 
-  // Ve lai toan bo man hinh moi 3 giay
   if (now - lastLcdForce >= 3000) {
     lastLcdForce = now;
     lcdCacheReset();
@@ -401,7 +466,7 @@ void updateButton(unsigned long now) {
   if (now - btnChangedAt >= DEBOUNCE_MS && raw != btnStable) {
     btnStable = raw;
 
-    if (btnStable == LOW) {
+    if (btnStable == LOW && !locked) {
       cycleModeLocal("NUT BAM");
     }
   }
@@ -515,6 +580,8 @@ void updateDht() {
                 overheat ? " | NHIET CAO" : "",
                 fireAlarm ? " | CO LUA" : "");
 
+  Serial.printf("[AI] Du doan: %s\n", predictWeather(t, h));
+
   if (!overheat && t >= TEMP_HIGH_C) {
     setOverheat(true);
   } else if (overheat && t <= TEMP_OK_C) {
@@ -546,7 +613,6 @@ void updateFire(unsigned long now) {
   int raw = digitalRead(FLAME_PIN);
   bool active = (raw == (FLAME_ACTIVE_LOW ? LOW : HIGH));
 
-  // Phai thay lua lien tuc ~300ms moi tinh la co lua (chong nhieu)
   if (active) {
     if (fireCount < 255) fireCount++;
   } else {
@@ -585,7 +651,6 @@ void updateFire(unsigned long now) {
     }
   }
 
-  // Bao chay luon keu, khong phu thuoc buzzerEnabled
   if (fireAlarm && beepSteps == 0 && now - lastFireBeep >= FIRE_PERIOD_MS) {
     lastFireBeep = now;
     startBeep(2, FIRE_BEEP_HZ);
@@ -638,10 +703,7 @@ void updateMainLed(unsigned long now) {
 void updateWarningLeds(bool pirHigh, unsigned long now) {
   bool blink = (now / 250) % 2;
 
-  // LED 2: chuyen dong
   digitalWrite(LED_MOTION_PIN, pirHigh ? HIGH : LOW);
-
-  // LED do (GPIO27): chay = sang lien tuc, qua nhiet = chop
   digitalWrite(LED_FIRE_PIN, fireAlarm || (overheat && blink));
 }
 
@@ -828,18 +890,129 @@ void handleSerialTestCommand() {
 
     if (c == 't' || c == 'T') {
       Serial.println("[TEST] Gia lap phat hien chuyen dong!");
-      simulatedMotionUntil = millis() + 3000;
+      simulatedMotionUntil = millis() + MOTION_SIM_MS;
     } else if (c == 'm' || c == 'M') {
       cycleModeLocal("SERIAL");
     }
   }
 }
 
+// ===================== CAM BIEN PIR =====================
+bool readPir(unsigned long now) {
+  static bool lastRaw = false;
+  static bool stable = false;
+  static unsigned long changedAt = 0;
+
+  if (now < PIR_WARMUP_MS) return false;
+
+  bool raw = (digitalRead(PIR_PIN) == HIGH);
+
+  if (raw != lastRaw) {
+    lastRaw = raw;
+    changedAt = now;
+  }
+
+  if (now - changedAt >= PIR_STABLE_MS) stable = raw;
+
+  return stable;
+}
+
+// ===================== BAN PHIM 4x4 =====================
+void initKeypad() {
+  for (uint8_t r = 0; r < 4; r++) pinMode(KP_ROWS[r], INPUT_PULLUP);
+  for (uint8_t c = 0; c < 4; c++) pinMode(KP_COLS[c], INPUT);
+}
+
+char scanKeypad() {
+  char found = 0;
+
+  for (uint8_t c = 0; c < 4; c++) {
+    pinMode(KP_COLS[c], OUTPUT);
+    digitalWrite(KP_COLS[c], LOW);
+    delayMicroseconds(50);
+
+    for (uint8_t r = 0; r < 4; r++) {
+      if (digitalRead(KP_ROWS[r]) == LOW) found = KP_MAP[r][c];
+    }
+
+    pinMode(KP_COLS[c], INPUT);
+  }
+
+  return found;
+}
+
+char readKey(unsigned long now) {
+  static char lastRaw = 0;
+  static char stable = 0;
+  static unsigned long changedAt = 0;
+
+  char raw = scanKeypad();
+
+  if (raw != lastRaw) {
+    lastRaw = raw;
+    changedAt = now;
+  }
+
+  if (now - changedAt >= DEBOUNCE_MS && raw != stable) {
+    stable = raw;
+    return stable;
+  }
+
+  return 0;
+}
+
+void keyBeep(uint8_t count) {
+  if (!fireAlarm && !overheat) startBeep(count, PIR_BEEP_HZ);
+}
+
+void updateKeypad(unsigned long now) {
+  char key = readKey(now);
+
+  if (!key) return;
+
+  Serial.printf("[KEY] %c\n", locked ? '*' : key);
+
+  if (!locked) return;
+
+  if (key == '*') {
+    pinLen = 0;
+    pinEntry[0] = '\0';
+    wrongUntil = 0;
+    keyBeep(1);
+  } else if (key >= '0' && key <= '9') {
+    wrongUntil = 0;
+    pinEntry[pinLen++] = key;
+    pinEntry[pinLen] = '\0';
+
+    if (pinLen < 4) {
+      keyBeep(1);
+    } else {
+      updateLcd(lastPirState);  // hien du 4 dau *
+      delay(PIN_SHOW_MS);
+
+      if (strcmp(pinEntry, PASSWORD) == 0) {
+        locked = false;
+        keyBeep(2);
+        Serial.println("[KHOA] Da mo khoa");
+      } else {
+        wrongUntil = millis() + 1500;
+        keyBeep(3);
+        Serial.println("[KHOA] Sai mat khau");
+      }
+
+      pinLen = 0;
+      pinEntry[0] = '\0';
+    }
+  }
+
+  updateLcd(lastPirState);
+}
+
 // ===================== SETUP =====================
 void setup() {
   Serial.begin(115200);
 
-  pinMode(PIR_PIN, INPUT_PULLDOWN);
+  pinMode(PIR_PIN, INPUT);
 
   pinMode(LED_LIGHT_PIN, OUTPUT);
   pinMode(LED_MOTION_PIN, OUTPUT);
@@ -847,8 +1020,8 @@ void setup() {
   pinMode(ONBOARD_LED_PIN, OUTPUT);
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+  initKeypad();
 
-  // Keo chan DO ve muc "binh thuong" de khi day long khong bi bao gia
   pinMode(FLAME_PIN, FLAME_ACTIVE_LOW ? INPUT_PULLUP : INPUT_PULLDOWN);
 
   digitalWrite(LED_LIGHT_PIN, LOW);
@@ -863,7 +1036,6 @@ void setup() {
 
   dht.begin();
 
-  // Khoi dong LCD tren GPIO21 va GPIO22
   Wire.begin(LCD_SDA_PIN, LCD_SCL_PIN);
 
   lcd.init();
@@ -874,12 +1046,7 @@ void setup() {
 
   Serial.println("Dang khoi dong cam bien...");
 
-  if (PIR_WARMUP_MS > 0) {
-    delay(PIR_WARMUP_MS);
-  }
-
   updateLdr(true);
-  updateDht();
 
 #if ENABLE_CLOUD
   WiFi.mode(WIFI_STA);
@@ -901,8 +1068,8 @@ void loop() {
   handleSerialTestCommand();
 
   updateButton(now);
+  updateKeypad(now);
 
-  // Doc cam bien anh sang
   if (now - lastLdrRead >= LDR_INTERVAL_MS) {
     lastLdrRead = now;
 
@@ -911,20 +1078,20 @@ void loop() {
     }
   }
 
-  // Doc DHT11
   if (now - lastDhtRead >= DHT_INTERVAL_MS) {
     lastDhtRead = now;
     updateDht();
   }
 
-  // PIR (khong keu coi khi phat hien chuyen dong)
-  const bool pirHigh =
-    (digitalRead(PIR_PIN) == HIGH) || (millis() < simulatedMotionUntil);
+  const bool pirSensor = readPir(now);
+  if (pirSensor) {
+    motionHoldUntil = now + MOTION_HOLD_MS;
+  }
+  const bool pirHigh = pirSensor || (now < motionHoldUntil) || (now < simulatedMotionUntil);
 
   if (pirHigh != lastPirState) {
     lastPirState = pirHigh;
 
-    // Coi keu 1 tieng khi bat dau co chuyen dong
     if (pirHigh && !fireAlarm && !overheat) {
       startBeep(1, PIR_BEEP_HZ);
       Serial.println("[PIR] Bat den 26, keu 1 tieng");
@@ -943,29 +1110,18 @@ void loop() {
     }
   }
 
-  // Cap nhat den
   updateMainLed(now);
-
-  // Canh bao chay (uu tien cao nhat)
   updateFire(now);
-
-  // Cap nhat den canh bao
   updateWarningLeds(pirHigh, now);
-
-  // Canh bao nhiet do
   updateHeatAlarm(now);
+  updateBeep(millis());
 
-  // Cap nhat coi
-  updateBeep(now);
-
-  // Ve LCD ngay khi trang thai chay thay doi
   static bool lastFire = false;
   if (fireAlarm != lastFire) {
     lastFire = fireAlarm;
     updateLcd(pirHigh);
   }
 
-  // Cap nhat LCD
   if (now - lastLcdUpdate >= LCD_INTERVAL_MS) {
     lastLcdUpdate = now;
 
